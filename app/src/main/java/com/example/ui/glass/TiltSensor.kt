@@ -18,11 +18,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
- * Lightweight, lifecycle-gated gravity sensor returning a normalized light direction vector
- * so Liquid Glass specular highlights respond gently to device tilt — zero work in background.
+ * Ultra-lightweight, lifecycle-gated gravity sensor returning a State<Offset> light direction.
+ * Callers pass the State object directly into draw lambdas — NEVER delegating with `by` at root —
+ * so specular highlights shift smoothly at zero recomposition cost and zero background work.
  */
 @Composable
 fun rememberGlassLightDirection(enabled: Boolean): State<Offset> {
@@ -49,6 +51,8 @@ fun rememberGlassLightDirection(enabled: Boolean): State<Offset> {
 
         var smoothX = defaultDir.x
         var smoothY = defaultDir.y
+        var lastEmitX = defaultDir.x
+        var lastEmitY = defaultDir.y
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
@@ -74,14 +78,18 @@ fun rememberGlassLightDirection(enabled: Boolean): State<Offset> {
                         rawY = event.values[1]
                     }
                 }
-                // Blend subtle tilt into default overhead studio lighting
                 val tx = (-rawX / 9.81f).coerceIn(-0.9f, 0.9f) * 0.65f - 0.35f
                 val ty = (-rawY / 9.81f).coerceIn(-0.9f, 0.9f) * 0.45f - 0.55f
                 val len = sqrt(tx * tx + ty * ty).coerceAtLeast(0.001f)
-                val alpha = 0.12f
+                val alpha = 0.16f
                 smoothX += (tx / len - smoothX) * alpha
                 smoothY += (ty / len - smoothY) * alpha
-                lightState.value = Offset(smoothX, smoothY)
+                // Throttle insignificant jitter to keep CPU idle
+                if (abs(smoothX - lastEmitX) > 0.018f || abs(smoothY - lastEmitY) > 0.018f) {
+                    lastEmitX = smoothX
+                    lastEmitY = smoothY
+                    lightState.value = Offset(smoothX, smoothY)
+                }
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -90,7 +98,7 @@ fun rememberGlassLightDirection(enabled: Boolean): State<Offset> {
         var registered = false
         fun register() {
             if (!registered) {
-                sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+                sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)
                 registered = true
             }
         }

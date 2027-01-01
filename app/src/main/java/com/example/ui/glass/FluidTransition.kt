@@ -12,9 +12,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Interruption-capable iOS-style app open/close fluid transition controller.
- * Uses a single Animatable<Float> (0f = Home, 1f = App Fullscreen) so mid-air gestures,
- * rapid re-taps, or back presses smoothly redirect from the current position & velocity.
+ * Interruption-capable creamy liquid app open/close transition controller.
+ * Preserves position & velocity across rapid re-taps or back gestures.
  */
 @Stable
 class FluidAppTransitionState(private val scope: CoroutineScope) {
@@ -27,14 +26,14 @@ class FluidAppTransitionState(private val scope: CoroutineScope) {
     var transitionTint by mutableStateOf(Color(0xFF0A84FF))
         private set
 
-    // Spring matched to iOS SpringBoard zoom launch/dismiss curve
+    // Creamy continuous liquid zoom curves
     private val openSpring = spring<Float>(
-        dampingRatio = 0.85f,
-        stiffness = 340f,
+        dampingRatio = 0.90f,
+        stiffness = 280f,
     )
     private val closeSpring = spring<Float>(
-        dampingRatio = 0.88f,
-        stiffness = 400f,
+        dampingRatio = 0.92f,
+        stiffness = 340f,
     )
 
     fun launchInternal(origin: Rect, tint: Color = Color(0xFF0A84FF)) {
@@ -57,16 +56,19 @@ class FluidAppTransitionState(private val scope: CoroutineScope) {
         originRect = origin
         isAnimatingExternal = true
         scope.launch {
-            progress.animateTo(0.85f, animationSpec = spring(dampingRatio = 0.92f, stiffness = 620f))
+            progress.animateTo(0.82f, animationSpec = spring(dampingRatio = 0.94f, stiffness = 560f))
             onLaunchTrigger()
         }
     }
 
+    /**
+     * Snaps cleanly back to Home on resume so returning from another app feels instant.
+     */
     fun settleOnResume() {
         if (progress.value > 0.01f && isAnimatingExternal) {
             isAnimatingExternal = false
             scope.launch {
-                progress.animateTo(0f, animationSpec = closeSpring)
+                progress.animateTo(0f, animationSpec = spring(dampingRatio = 0.94f, stiffness = 520f))
             }
         }
     }

@@ -33,13 +33,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -169,7 +163,7 @@ fun ControlCenterOverlay(
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             ControlTile(
-                                icon = Icons.Rounded.AutoAwesome,
+                                icon = ElecIcons.AutoAwesome,
                                 active = settings.liquidGlassEnabled,
                                 accent = ElectricCyan,
                                 ink = ink,
@@ -180,8 +174,8 @@ fun ControlCenterOverlay(
                                     .testTag("cc_toggle_glass"),
                             )
                             ControlTile(
-                                icon = if (volumeState.mediaMuted) Icons.AutoMirrored.Rounded.VolumeOff
-                                else Icons.AutoMirrored.Rounded.VolumeUp,
+                                icon = if (volumeState.mediaMuted) ElecIcons.VolumeOff
+                                else ElecIcons.VolumeUp,
                                 active = !volumeState.mediaMuted,
                                 accent = PrismViolet,
                                 ink = ink,
@@ -192,7 +186,7 @@ fun ControlCenterOverlay(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             ControlTile(
-                                icon = Icons.Rounded.Vibration,
+                                icon = ElecIcons.Vibration,
                                 active = settings.hapticsEnabled,
                                 accent = Color(0xFF34D399),
                                 ink = ink,
@@ -222,7 +216,7 @@ fun ControlCenterOverlay(
                     ) {
                         VerticalGlassCapsuleSlider(
                             value = brightness,
-                            icon = Icons.Rounded.BrightnessHigh,
+                            icon = ElecIcons.BrightnessHigh,
                             ink = ink,
                             isLight = isLightWallpaper,
                             onChange = { next ->
@@ -237,8 +231,8 @@ fun ControlCenterOverlay(
                         VerticalGlassCapsuleSlider(
                             value = if (volumeState.mediaMuted) 0f else volumeState.media,
                             icon = if (volumeState.mediaMuted || volumeState.media < 0.02f)
-                                Icons.AutoMirrored.Rounded.VolumeOff
-                            else Icons.AutoMirrored.Rounded.VolumeUp,
+                                ElecIcons.VolumeOff
+                            else ElecIcons.VolumeUp,
                             ink = ink,
                             isLight = isLightWallpaper,
                             onChange = { onSetStreamVolume(AudioManager.STREAM_MUSIC, it) },
@@ -263,7 +257,7 @@ fun ControlCenterOverlay(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Tune,
+                        imageVector = ElecIcons.Tune,
                         contentDescription = "Open Studio",
                         tint = ink,
                         modifier = Modifier.size(22.dp),

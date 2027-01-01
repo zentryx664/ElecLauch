@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import android.graphics.RenderEffect
-import android.graphics.Shader
-import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,8 +23,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
@@ -41,10 +38,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -60,6 +55,7 @@ import com.example.data.TabletLayoutMode
 import com.example.ui.components.AppIconTile
 import com.example.ui.components.HomeWidgetsStack
 import com.example.ui.components.StretchedGlassClock
+import com.example.ui.glass.ElecMotion
 import com.example.ui.glass.liquidGlassSurface
 import com.example.ui.theme.DisplayFontFamily
 import kotlin.math.abs
@@ -73,8 +69,8 @@ fun HomeScreen(
     isLightWallpaper: Boolean,
     statusToast: String?,
     recessionProgress: Float,
-    unlockProgress: Float,
     isCustomizing: Boolean,
+    isResumed: Boolean,
     onLaunchApp: (InstalledAppInfo, android.view.View, Rect) -> Unit,
     onLongPressApp: (InstalledAppInfo) -> Unit,
     onToggleReminder: (String) -> Unit,
@@ -102,29 +98,15 @@ fun HomeScreen(
     val effectiveShowLabels = settings.showLabels && !settings.largeIcons
     val baseIconScale = settings.iconScale * (if (settings.largeIcons) 1.12f else 1.0f)
 
-    // Real iPhone unlock pop-out motion blur (RenderEffect on API 31+, zero cost once settled!)
-    val blurRadiusPx = ((1f - unlockProgress.coerceIn(0f, 1f)) * 28f)
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
                 val pRec = recessionProgress.coerceIn(0f, 1f)
-                val pUnl = unlockProgress.coerceIn(0f, 1f)
-                val popScale = 1.24f - 0.24f * pUnl
-                val recScale = 1f - pRec * 0.08f
-                scaleX = popScale * recScale
-                scaleY = popScale * recScale
-                alpha = (pUnl * 1.18f).coerceIn(0f, 1f) * (1f - pRec * 0.30f)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadiusPx > 0.8f) {
-                    renderEffect = RenderEffect.createBlurEffect(
-                        blurRadiusPx,
-                        blurRadiusPx,
-                        Shader.TileMode.CLAMP,
-                    ).asComposeRenderEffect()
-                } else {
-                    renderEffect = null
-                }
+                val recScale = 1f - pRec * 0.07f
+                scaleX = recScale
+                scaleY = recScale
+                alpha = 1f - pRec * 0.28f
             }
             .pointerInput(settings.gestureDoubleTap) {
                 detectTapGestures(
@@ -182,7 +164,7 @@ fun HomeScreen(
             visibleApps.filterNot { dockKeys.contains(it.componentKey) }
         }
 
-        val rowsPerFirstPage = if (settings.showWidgets) (if (isTabletMode) 3 else 3) else 4
+        val rowsPerFirstPage = if (settings.showWidgets) 3 else 4
         val firstPageCount = columns * rowsPerFirstPage
         val remainingApps = remember(gridApps, firstPageCount) {
             if (gridApps.size > firstPageCount) gridApps.drop(firstPageCount) else emptyList()
@@ -213,13 +195,16 @@ fun HomeScreen(
         ) {
             Spacer(modifier = Modifier.height(if (isTabletMode) 22.dp else 14.dp))
 
-            // Main HorizontalPager: Page 0 = iOS 26 Widgets + crisp app grid
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
                 beyondViewportPageCount = 1,
+                flingBehavior = PagerDefaults.flingBehavior(
+                    state = pagerState,
+                    snapAnimationSpec = ElecMotion.iOSFluid,
+                ),
             ) { pageIndex ->
                 val pageOffset = ((pagerState.currentPage - pageIndex) + pagerState.currentPageOffsetFraction)
                 val pageApps = pages.getOrElse(pageIndex) { emptyList() }
@@ -235,11 +220,11 @@ fun HomeScreen(
                         .fillMaxSize()
                         .graphicsLayer {
                             val absOff = abs(pageOffset).coerceIn(0f, 1f)
-                            scaleX = 1f - absOff * 0.05f
-                            scaleY = 1f - absOff * 0.05f
-                            alpha = 1f - absOff * 0.35f
+                            scaleX = 1f - absOff * 0.04f
+                            scaleY = 1f - absOff * 0.04f
+                            alpha = 1f - absOff * 0.28f
                         },
-                    verticalArrangement = Arrangement.spacedBy(if (settings.showWidgets && pageIndex == 0) 18.dp else 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     if (pageIndex == 0) {
                         if (settings.showWidgets) {
@@ -254,6 +239,7 @@ fun HomeScreen(
                                 clockTimeZone = settings.clockTimeZone,
                                 use24HourClock = settings.use24HourClock,
                                 showClockSeconds = settings.showClockSeconds,
+                                isResumed = isResumed,
                                 onToggleReminder = onToggleReminder,
                                 onOpenClock = onOpenStudio,
                                 onOpenCalendar = onOpenControlCenter,
@@ -263,13 +249,13 @@ fun HomeScreen(
                                 stretchFactor = settings.clockStretchFactor,
                                 isLightWallpaper = isLightWallpaper,
                                 hapticsEnabled = settings.hapticsEnabled,
+                                isResumed = isResumed,
                                 onStretchCommit = onClockStretchCommit,
                                 onTap = onOpenControlCenter,
                             )
                         }
                     }
 
-                    // Icon grid rows with staggered unlock fly-in wave!
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -283,12 +269,6 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.SpaceEvenly,
                             ) {
                                 rowItems.forEachIndexed { colIdx, app ->
-                                    // Authentic iOS staggered outer-row arrival during unlock
-                                    val centerDist = abs(colIdx - (columns - 1) / 2f) + rowIdx * 0.45f
-                                    val staggerScale = (unlockProgress + (1f - unlockProgress) * (1f + centerDist * 0.14f))
-                                        .coerceIn(0.85f, 1.35f)
-                                    val staggerY = (1f - unlockProgress) * (centerDist * 18f)
-
                                     AppIconTile(
                                         app = app,
                                         iconSize = iconSize,
@@ -303,18 +283,11 @@ fun HomeScreen(
                                         loopSpeed = settings.iconLoopSpeed,
                                         touchEffect = settings.iconTouchEffect,
                                         jiggleEnabled = settings.iconJiggleEnabled || isCustomizing,
+                                        isResumed = isResumed,
                                         phaseSeed = pageIndex * 24 + rowIdx * columns + colIdx,
                                         onClick = { view, bounds -> onLaunchApp(app, view, bounds) },
                                         onLongClick = { onLongPressApp(app) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .graphicsLayer {
-                                                if (unlockProgress < 0.99f) {
-                                                    scaleX = staggerScale
-                                                    scaleY = staggerScale
-                                                    translationY = staggerY
-                                                }
-                                            },
+                                        modifier = Modifier.weight(1f),
                                     )
                                 }
                                 repeat((columns - rowItems.size).coerceAtLeast(0)) {
@@ -326,7 +299,6 @@ fun HomeScreen(
                 }
             }
 
-            // Minimal toast pill
             AnimatedVisibility(
                 visible = statusToast != null,
                 enter = fadeIn(),
@@ -336,7 +308,11 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .padding(bottom = 8.dp)
-                            .liquidGlassSurface(cornerRadius = 18.dp, strokeAlpha = 0.45f)
+                            .liquidGlassSurface(
+                                cornerRadius = 18.dp,
+                                strokeAlpha = 0.45f,
+                                fastGlass = true,
+                            )
                             .padding(horizontal = 14.dp, vertical = 6.dp),
                     ) {
                         Text(
@@ -347,7 +323,6 @@ fun HomeScreen(
                 }
             }
 
-            // Exact iOS 26 Floating "Search" Glass Pill (matches reference phones 4 & 5!)
             if (!isCustomizing) {
                 Row(
                     modifier = Modifier
@@ -385,7 +360,6 @@ fun HomeScreen(
                 }
             }
 
-            // Floating Liquid Glass Dock (expanded centered pill on iPad/Tablet mode!)
             AnimatedVisibility(
                 visible = dockApps.isNotEmpty() && !isCustomizing,
                 enter = fadeIn(),
@@ -429,6 +403,7 @@ fun HomeScreen(
                                 loopSpeed = settings.iconLoopSpeed,
                                 touchEffect = settings.iconTouchEffect,
                                 jiggleEnabled = settings.iconJiggleEnabled,
+                                isResumed = isResumed,
                                 phaseSeed = idx + 100,
                                 onClick = { view, bounds -> onLaunchApp(app, view, bounds) },
                                 onLongClick = { onLongPressApp(app) },

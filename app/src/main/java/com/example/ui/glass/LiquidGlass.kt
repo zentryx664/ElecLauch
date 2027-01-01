@@ -10,11 +10,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
@@ -35,23 +33,31 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.intellij.lang.annotations.Language
 
+private val DefaultLightDir = Offset(-0.55f, -0.83f)
+
 /**
  * Optical Liquid Glass configuration driven by user preferences.
+ * Dynamic per-frame values (light direction & parallax offset) are stored as State<T>
+ * and read strictly inside onDrawBehind so tilt/paging NEVER triggers recomposition
+ * or RuntimeShader/BitmapShader reallocations.
  */
 @Immutable
 data class LiquidGlassState(
     val enabled: Boolean = true,
-    val refraction: Float = 0.65f,       // 0f..1f
-    val dispersion: Float = 0.55f,       // 0f..1f
-    val blurRadius: Float = 0.58f,       // 0f..1f
+    val refraction: Float = 0.65f,
+    val dispersion: Float = 0.55f,
+    val blurRadius: Float = 0.58f,
     val tiltHighlights: Boolean = true,
     val isLightBackdrop: Boolean = false,
     val sharpBitmap: Bitmap? = null,
     val blurredBitmap: Bitmap? = null,
     val rootSize: Size = Size.Zero,
-    val parallaxOffsetPx: Float = 0f,
-    val lightDirection: Offset = Offset(-0.55f, -0.83f),
-)
+    val parallaxOffsetPxState: State<Float>? = null,
+    val lightDirectionState: State<Offset>? = null,
+) {
+    val lightDirection: Offset
+        get() = lightDirectionState?.value ?: DefaultLightDir
+}
 
 val LocalLiquidGlassState = compositionLocalOf { LiquidGlassState() }
 
@@ -65,12 +71,6 @@ fun ProvideLiquidGlassState(
 
 /**
  * Single-pass AGSL Liquid Glass optical shader (Android 13 / API 33+).
- * Implements:
- * - True Rounded-Rectangle Signed Distance Field (sdRoundRect)
- * - Curved meniscus lens refraction along SDF normal gradient
- * - Physical RGB chromatic dispersion (prism fringing along curved rims)
- * - Dual-pass frosted backdrop mixing (crisp at lens rim, silky frosted inside)
- * - Rec. 709 vibrancy/saturation lift + Fresnel tilt-reactive specular rim highlight
  */
 @Language("AGSL")
 private const val LIQUID_GLASS_AGSL = """
@@ -101,7 +101,6 @@ float2 sampleToImgCoord(float2 localCoord) {
     float2 safeRoot = max(rootSize, float2(1.0, 1.0));
     float2 safeImg = max(imgSize, float2(1.0, 1.0));
     float2 screenPos = localCoord + boxOffset;
-    // Slight overscan matches parallax backdrop shift
     float overscan = 1.08;
     float scale = max((safeRoot.x * overscan) / safeImg.x, (safeRoot.y * overscan) / safeImg.y);
     float2 scaledSize = safeImg * scale;
@@ -128,20 +127,16 @@ half4 main(float2 fragCoord) {
         return half4(0.0);
     }
 
-    // Analytic gradient normal from SDF via finite differences
     float eps = 1.5;
     float gx = sdRoundRect(p + float2(eps, 0.0), halfSize, safeR) - sdRoundRect(p - float2(eps, 0.0), halfSize, safeR);
     float gy = sdRoundRect(p + float2(0.0, eps), halfSize, safeR) - sdRoundRect(p - float2(0.0, eps), halfSize, safeR);
     float gLen = length(float2(gx, gy));
     float2 normal = gLen > 0.0001 ? float2(gx, gy) / gLen : float2(0.0, -1.0);
 
-    // Distance inside the curved glass edge (0 at boundary -> grows inward)
     float edgeDist = max(-d, 0.0);
     float normEdge = clamp(edgeDist / max(rimWidthPx, 1.0), 0.0, 1.0);
-    // Optical dome meniscus bend curve: strong near edge, crisp calm interior
     float dome = pow(1.0 - normEdge, 2.35);
 
-    // Subtle internal glass lensing magnification near rim
     float2 refractOffset = -normal * dome * refractionPx;
     float2 dispVec = normal * dome * dispersionPx;
 
@@ -149,7 +144,6 @@ half4 main(float2 fragCoord) {
     float2 cG = sampleToImgCoord(fragCoord + refractOffset);
     float2 cB = sampleToImgCoord(fragCoord + refractOffset + dispVec);
 
-    // Keep rim slightly clearer for real glass lens refraction while interior stays silky frosted
     half localBlur = half(clamp(blurMix * (0.42 + 0.58 * normEdge), 0.0, 1.0));
 
     half4 sR = sharpBackdrop.eval(cR);
@@ -166,12 +160,10 @@ half4 main(float2 fragCoord) {
     half3 refracted = mix(sharpRgb, blurRgb, localBlur);
     refracted = applyVibrancy(refracted, vibrancy);
 
-    // Adaptive glass body tint + subtle vertical depth sheen
     float sheen = clamp((-p.y / max(halfSize.y, 1.0)) * 0.5 + 0.5, 0.0, 1.0);
     half3 glassRgb = mix(refracted, tintColor.rgb, half(tintAlpha));
     glassRgb += half3(half(0.055 * sheen));
 
-    // Specular rim lighting reacting to gravity/tilt direction
     float rimLine = exp(-edgeDist * 0.42);
     float rimInner = exp(-abs(edgeDist - 2.2) * 0.55);
     float2 nLight = length(lightDir) > 0.0001 ? normalize(lightDir) : float2(-0.55, -0.83);
@@ -180,7 +172,6 @@ half4 main(float2 fragCoord) {
     float specular = (pow(keyLight, 2.2) * 0.62 + pow(backLight, 2.4) * 0.30) * rimLine;
     specular += (0.14 * rimLine) + (0.08 * backLight * rimInner);
 
-    // Subtle prism caustic tint along the sharpest refracted rim
     half3 caustic = half3(0.55, 0.85, 1.0) * half(dome * keyLight * 0.16)
                   + half3(0.85, 0.65, 1.0) * half(dome * backLight * 0.14);
 
@@ -192,10 +183,9 @@ half4 main(float2 fragCoord) {
 
 /**
  * Applies authentic Apple-style Liquid Glass background refraction to any Compose surface.
- * - Android 13+ (API 33+): True AGSL SDF optical refraction, RGB chromatic dispersion,
- *   frosted blur blending, vibrancy boost, and tilt-reactive specular rim.
- * - Android 12 (API 31-32): Hardware blur-backed frosted glass with specular edge stroke.
- * - Android 10-11 (API 29-30): Crisp lightweight translucent glass fallback with zero shader lag.
+ * - `fastGlass = true`: zero-shader ultra-fast frosted specular glass for dense icon grids.
+ * - `fastGlass = false` (default): full GPU AGSL SDF optical refraction on hero glass surfaces
+ *   (Dock, Widgets, Search Pill, Volume Pill, Customize Sheet, Control Center).
  */
 fun Modifier.liquidGlassSurface(
     cornerRadius: Dp = 28.dp,
@@ -205,6 +195,7 @@ fun Modifier.liquidGlassSurface(
     blurMixOverride: Float? = null,
     strokeAlpha: Float = 0.34f,
     enabledOverride: Boolean? = null,
+    fastGlass: Boolean = false,
 ): Modifier = composed {
     val state = LocalLiquidGlassState.current
     val enabled = enabledOverride ?: state.enabled
@@ -213,41 +204,51 @@ fun Modifier.liquidGlassSurface(
     val rimWidthPx = with(density) { 26.dp.toPx() }
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
 
-    var positionInRoot by remember { mutableStateOf(Offset.Zero) }
+    // Mutable plain FloatArray holder — updating positionInRoot during paging/scroll
+    // NEVER triggers recomposition or shader cache rebuilds.
+    val posRef = remember { FloatArray(2) }
 
     val baseTint = tintOverride ?: if (state.isLightBackdrop) Color(0xFFFFFFFF) else Color(0xFF0E1629)
     val baseTintAlpha = tintAlphaOverride ?: if (state.isLightBackdrop) 0.28f else 0.34f
 
-    val canRunAgsl = enabled &&
+    val canRunAgsl = !fastGlass &&
+        enabled &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         state.sharpBitmap != null &&
         state.blurredBitmap != null &&
         state.rootSize.width > 1f &&
         state.rootSize.height > 1f
 
-    val canUseApi31Blur = enabled &&
+    val canUseApi31Fallback = !fastGlass &&
+        enabled &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         !canRunAgsl
 
     this
-        .onGloballyPositioned { coords ->
-            val pos = coords.positionInRoot()
-            if ((pos - positionInRoot).getDistanceSquared() > 0.25f) {
-                positionInRoot = pos
+        .then(
+            if (canRunAgsl) {
+                Modifier.onGloballyPositioned { coords ->
+                    val pos = coords.positionInRoot()
+                    posRef[0] = pos.x
+                    posRef[1] = pos.y
+                }
+            } else {
+                Modifier
             }
-        }
+        )
         .clip(shape)
         .then(
-            if (canUseApi31Blur) {
+            if (canUseApi31Fallback) {
                 Modifier.graphicsLayer {
-                    val blurDp = 18f * (blurMixOverride ?: state.blurRadius)
-                    if (blurDp > 1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        // Subtle hardware layer polish on API 31-32
-                        renderEffect = RenderEffect.createBlurEffect(
-                            0.1f,
-                            0.1f,
-                            Shader.TileMode.CLAMP,
-                        ).asComposeRenderEffect()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val blurDp = 18f * (blurMixOverride ?: state.blurRadius)
+                        if (blurDp > 1f) {
+                            renderEffect = RenderEffect.createBlurEffect(
+                                0.1f,
+                                0.1f,
+                                Shader.TileMode.CLAMP,
+                            ).asComposeRenderEffect()
+                        }
                     }
                 }
             } else {
@@ -269,7 +270,6 @@ fun Modifier.liquidGlassSurface(
 
                 val blurScaleX = blurred.width.toFloat() / sharp.width.toFloat().coerceAtLeast(1f)
                 val blurScaleY = blurred.height.toFloat() / sharp.height.toFloat().coerceAtLeast(1f)
-
                 val brush = ShaderBrush(runtimeShader)
                 val borderBrush = Brush.linearGradient(
                     colors = listOf(
@@ -281,41 +281,41 @@ fun Modifier.liquidGlassSurface(
                     end = Offset(size.width, size.height),
                 )
 
+                // Set invariant uniforms once per cache cycle
+                runtimeShader.setFloatUniform("boxSize", size.width, size.height)
+                runtimeShader.setFloatUniform("rootSize", state.rootSize.width, state.rootSize.height)
+                runtimeShader.setFloatUniform("imgSize", sharp.width.toFloat(), sharp.height.toFloat())
+                runtimeShader.setFloatUniform("blurScale", blurScaleX, blurScaleY)
+                runtimeShader.setFloatUniform("cornerRadius", cornerPx)
+                runtimeShader.setFloatUniform(
+                    "refractionPx",
+                    (10f + state.refraction * 28f) * refractionMultiplier,
+                )
+                runtimeShader.setFloatUniform(
+                    "dispersionPx",
+                    (0.8f + state.dispersion * 4.8f) * refractionMultiplier,
+                )
+                runtimeShader.setFloatUniform(
+                    "blurMix",
+                    (blurMixOverride ?: state.blurRadius).coerceIn(0f, 1f),
+                )
+                runtimeShader.setFloatUniform("vibrancy", 1.24f)
+                runtimeShader.setFloatUniform("rimWidthPx", rimWidthPx)
+                runtimeShader.setFloatUniform(
+                    "tintColor",
+                    baseTint.red,
+                    baseTint.green,
+                    baseTint.blue,
+                    baseTint.alpha,
+                )
+                runtimeShader.setFloatUniform("tintAlpha", baseTintAlpha)
+
                 onDrawBehind {
-                    runtimeShader.setFloatUniform("boxSize", size.width, size.height)
-                    runtimeShader.setFloatUniform("boxOffset", positionInRoot.x, positionInRoot.y)
-                    runtimeShader.setFloatUniform("rootSize", state.rootSize.width, state.rootSize.height)
-                    runtimeShader.setFloatUniform("imgSize", sharp.width.toFloat(), sharp.height.toFloat())
-                    runtimeShader.setFloatUniform("blurScale", blurScaleX, blurScaleY)
-                    runtimeShader.setFloatUniform("parallaxPx", state.parallaxOffsetPx)
-                    runtimeShader.setFloatUniform("cornerRadius", cornerPx)
-                    runtimeShader.setFloatUniform(
-                        "refractionPx",
-                        (10f + state.refraction * 28f) * refractionMultiplier,
-                    )
-                    runtimeShader.setFloatUniform(
-                        "dispersionPx",
-                        (0.8f + state.dispersion * 4.8f) * refractionMultiplier,
-                    )
-                    runtimeShader.setFloatUniform(
-                        "blurMix",
-                        (blurMixOverride ?: state.blurRadius).coerceIn(0f, 1f),
-                    )
-                    runtimeShader.setFloatUniform("vibrancy", 1.24f)
-                    runtimeShader.setFloatUniform("rimWidthPx", rimWidthPx)
-                    runtimeShader.setFloatUniform(
-                        "lightDir",
-                        state.lightDirection.x,
-                        state.lightDirection.y,
-                    )
-                    runtimeShader.setFloatUniform(
-                        "tintColor",
-                        baseTint.red,
-                        baseTint.green,
-                        baseTint.blue,
-                        baseTint.alpha,
-                    )
-                    runtimeShader.setFloatUniform("tintAlpha", baseTintAlpha)
+                    val lightDir = state.lightDirectionState?.value ?: DefaultLightDir
+                    val parallaxPx = state.parallaxOffsetPxState?.value ?: 0f
+                    runtimeShader.setFloatUniform("boxOffset", posRef[0], posRef[1])
+                    runtimeShader.setFloatUniform("parallaxPx", parallaxPx)
+                    runtimeShader.setFloatUniform("lightDir", lightDir.x, lightDir.y)
 
                     drawRoundRect(brush = brush, cornerRadius = cr)
                     drawRoundRect(
@@ -325,23 +325,29 @@ fun Modifier.liquidGlassSurface(
                     )
                 }
             } else {
-                val fillAlpha = if (enabled) (baseTintAlpha + 0.28f).coerceIn(0.35f, 0.78f) else 0.72f
-                val fillColor = if (enabled) {
+                val fillAlpha = when {
+                    fastGlass && enabled -> (baseTintAlpha + 0.14f).coerceIn(0.24f, 0.52f)
+                    enabled -> (baseTintAlpha + 0.28f).coerceIn(0.35f, 0.78f)
+                    else -> 0.72f
+                }
+                val fillColor = if (tintOverride != null && fastGlass) {
+                    tintOverride
+                } else if (enabled) {
                     if (state.isLightBackdrop) Color(0xCCFFFFFF) else Color(0xB80E1629)
                 } else {
                     if (state.isLightBackdrop) Color(0xE8F1F5F9) else Color(0xE0111827)
                 }
                 val highlightBrush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = if (enabled) 0.22f else 0.08f),
+                        Color.White.copy(alpha = if (enabled) 0.26f else 0.08f),
                         Color.Transparent,
-                        Color(0xFF38BDF8).copy(alpha = if (enabled) 0.08f else 0f),
+                        Color(0xFF7DD3FC).copy(alpha = if (enabled) 0.08f else 0f),
                     ),
                 )
                 val borderBrush = Brush.linearGradient(
                     colors = listOf(
                         Color.White.copy(alpha = if (enabled) strokeAlpha else 0.16f),
-                        Color.White.copy(alpha = if (enabled) 0.08f else 0.05f),
+                        Color.White.copy(alpha = if (enabled) 0.10f else 0.05f),
                         Color(0xFF7DD3FC).copy(alpha = if (enabled) strokeAlpha * 0.65f else 0.08f),
                     ),
                 )
@@ -359,12 +365,12 @@ fun Modifier.liquidGlassSurface(
 }
 
 /**
- * Generates a super-fast downscaled multi-pass StackBlur bitmap once per wallpaper load
- * so runtime Liquid Glass shader evaluation hits 120 FPS with negligible memory footprint.
+ * Generates a compact downscaled multi-pass box-blur bitmap once per wallpaper load
+ * so runtime Liquid Glass shader evaluation runs silky smooth with minimal RAM.
  */
-fun createBlurredBackdropBitmap(source: Bitmap, scaleFactor: Float = 0.22f, radius: Int = 14): Bitmap {
-    val w = (source.width * scaleFactor).toInt().coerceAtLeast(32)
-    val h = (source.height * scaleFactor).toInt().coerceAtLeast(32)
+fun createBlurredBackdropBitmap(source: Bitmap, scaleFactor: Float = 0.16f, radius: Int = 10): Bitmap {
+    val w = (source.width * scaleFactor).toInt().coerceAtLeast(28)
+    val h = (source.height * scaleFactor).toInt().coerceAtLeast(28)
     val small = Bitmap.createScaledBitmap(source, w, h, true)
     val copy = small.copy(Bitmap.Config.ARGB_8888, true)
     if (small != copy) small.recycle()
@@ -380,7 +386,6 @@ private fun fastBoxBlur(bitmap: Bitmap, radius: Int): Bitmap {
     bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
 
     repeat(3) {
-        // Horizontal pass
         for (y in 0 until h) {
             val rowOffset = y * w
             var rSum = 0
@@ -407,7 +412,6 @@ private fun fastBoxBlur(bitmap: Bitmap, radius: Int): Bitmap {
                 bSum += (addP and 0xFF) - (subP and 0xFF)
             }
         }
-        // Vertical pass
         for (x in 0 until w) {
             var rSum = 0
             var gSum = 0

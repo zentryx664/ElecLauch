@@ -25,7 +25,6 @@ class SettingsRepository(private val context: Context) {
         val TILT_HIGHLIGHTS = booleanPreferencesKey("tilt_highlights")
         val CLOCK_STRETCH = floatPreferencesKey("clock_stretch")
         val WALLPAPER = stringPreferencesKey("wallpaper_preset")
-        val LOCK_WALLPAPER = stringPreferencesKey("lock_wallpaper_preset")
         val CUSTOM_WALLPAPER_URI = stringPreferencesKey("custom_wallpaper_uri")
         val DIM_WALLPAPER = booleanPreferencesKey("dim_wallpaper")
         val TABLET_MODE = stringPreferencesKey("tablet_layout_mode")
@@ -47,7 +46,6 @@ class SettingsRepository(private val context: Context) {
         val ICON_SCALE = floatPreferencesKey("icon_scale")
         val HAPTICS = booleanPreferencesKey("haptics")
         val SHOW_WIDGETS = booleanPreferencesKey("show_widgets")
-        val LOCK_ON_LAUNCH = booleanPreferencesKey("lock_on_launch")
         val CLOCK_TIMEZONE = stringPreferencesKey("clock_timezone")
         val SHOW_CLOCK_SECONDS = booleanPreferencesKey("show_clock_seconds")
         val USE_24H_CLOCK = booleanPreferencesKey("use_24h_clock")
@@ -76,7 +74,6 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.TILT_HIGHLIGHTS] = next.tiltHighlights
             prefs[Keys.CLOCK_STRETCH] = next.clockStretchFactor
             prefs[Keys.WALLPAPER] = next.wallpaperPreset.id
-            prefs[Keys.LOCK_WALLPAPER] = next.lockWallpaperPreset.id
             if (next.customWallpaperUri != null) {
                 prefs[Keys.CUSTOM_WALLPAPER_URI] = next.customWallpaperUri
             } else {
@@ -106,7 +103,6 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.ICON_SCALE] = next.iconScale
             prefs[Keys.HAPTICS] = next.hapticsEnabled
             prefs[Keys.SHOW_WIDGETS] = next.showWidgets
-            prefs[Keys.LOCK_ON_LAUNCH] = next.showLockScreenOnLaunch
             prefs[Keys.CLOCK_TIMEZONE] = next.clockTimeZone.id
             prefs[Keys.SHOW_CLOCK_SECONDS] = next.showClockSeconds
             prefs[Keys.USE_24H_CLOCK] = next.use24HourClock
@@ -131,8 +127,6 @@ class SettingsRepository(private val context: Context) {
         tiltHighlights = prefs[Keys.TILT_HIGHLIGHTS] ?: true,
         clockStretchFactor = (prefs[Keys.CLOCK_STRETCH] ?: 1.62f).coerceIn(1.0f, 1.95f),
         wallpaperPreset = WallpaperPreset.fromId(prefs[Keys.WALLPAPER]),
-        lockWallpaperPreset = prefs[Keys.LOCK_WALLPAPER]?.let { WallpaperPreset.fromId(it) }
-            ?: WallpaperPreset.IOS26_SUNSET,
         customWallpaperUri = prefs[Keys.CUSTOM_WALLPAPER_URI],
         dimWallpaper = prefs[Keys.DIM_WALLPAPER] ?: false,
         tabletLayoutMode = TabletLayoutMode.fromId(prefs[Keys.TABLET_MODE]),
@@ -156,7 +150,6 @@ class SettingsRepository(private val context: Context) {
         iconScale = (prefs[Keys.ICON_SCALE] ?: 1.0f).coerceIn(0.80f, 1.20f),
         hapticsEnabled = prefs[Keys.HAPTICS] ?: true,
         showWidgets = prefs[Keys.SHOW_WIDGETS] ?: true,
-        showLockScreenOnLaunch = prefs[Keys.LOCK_ON_LAUNCH] ?: true,
         clockTimeZone = ClockTimeZoneOption.fromId(prefs[Keys.CLOCK_TIMEZONE]),
         showClockSeconds = prefs[Keys.SHOW_CLOCK_SECONDS] ?: true,
         use24HourClock = prefs[Keys.USE_24H_CLOCK] ?: false,
@@ -166,7 +159,7 @@ class SettingsRepository(private val context: Context) {
         timerIsRunning = prefs[Keys.TIMER_RUNNING] ?: false,
         gestureSwipeUp = GestureAction.fromId(prefs[Keys.GESTURE_UP], GestureAction.APP_DRAWER),
         gestureSwipeDown = GestureAction.fromId(prefs[Keys.GESTURE_DOWN], GestureAction.SPOTLIGHT),
-        gestureDoubleTap = GestureAction.fromId(prefs[Keys.GESTURE_DOUBLE_TAP], GestureAction.LOCK_SCREEN),
+        gestureDoubleTap = GestureAction.fromId(prefs[Keys.GESTURE_DOUBLE_TAP], GestureAction.SPOTLIGHT),
         pinnedDockPackages = prefs[Keys.DOCK_PACKAGES]
             ?.split(",")
             ?.filter { it.isNotBlank() }

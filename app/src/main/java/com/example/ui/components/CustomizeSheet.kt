@@ -24,10 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Contrast
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -121,7 +117,7 @@ fun CustomizeBottomSheet(
                         modifier = Modifier.testTag("customize_dim_button"),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Contrast,
+                            imageVector = ElecIcons.Contrast,
                             contentDescription = "Dim wallpaper",
                             tint = if (settings.dimWallpaper) Color(0xFFFFD60A) else ink,
                             modifier = Modifier.size(22.dp),
@@ -143,8 +139,8 @@ fun CustomizeBottomSheet(
                         modifier = Modifier.testTag("customize_large_icons_button"),
                     ) {
                         Icon(
-                            imageVector = if (settings.largeIcons) Icons.Rounded.ViewAgenda
-                            else Icons.Rounded.GridView,
+                            imageVector = if (settings.largeIcons) ElecIcons.ViewAgenda
+                            else ElecIcons.GridView,
                             contentDescription = "Toggle large icons",
                             tint = if (settings.largeIcons) Color(0xFF64D2FF) else ink,
                             modifier = Modifier.size(22.dp),

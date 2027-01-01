@@ -36,15 +36,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -359,7 +354,7 @@ fun SpotlightSearchOverlay(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     QuickActionIconPill(
-                        icon = Icons.Rounded.AutoAwesome,
+                        icon = ElecIcons.AutoAwesome,
                         active = settings.liquidGlassEnabled,
                         accent = ElectricCyan,
                         ink = ink,
@@ -370,7 +365,7 @@ fun SpotlightSearchOverlay(
                             .testTag("spotlight_toggle_glass"),
                     )
                     QuickActionIconPill(
-                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                        icon = ElecIcons.VolumeUp,
                         active = false,
                         accent = MintSignal,
                         ink = ink,
@@ -384,7 +379,7 @@ fun SpotlightSearchOverlay(
                             .testTag("spotlight_open_volume"),
                     )
                     QuickActionIconPill(
-                        icon = Icons.Rounded.Tune,
+                        icon = ElecIcons.Tune,
                         active = false,
                         accent = PrismViolet,
                         ink = ink,
@@ -573,7 +568,7 @@ fun AppContextMenuOverlay(
                 )
                 ContextMenuRow(
                     label = if (isPinnedInDock) "Unpin" else "Pin to Dock",
-                    icon = Icons.Rounded.PushPin,
+                    icon = ElecIcons.PushPin,
                     tint = ElectricCyan,
                     ink = ink,
                     onClick = { onPinToggle(current) },
@@ -588,7 +583,7 @@ fun AppContextMenuOverlay(
                 if (!current.isElecLauch) {
                     ContextMenuRow(
                         label = "Hide",
-                        icon = Icons.Rounded.VisibilityOff,
+                        icon = ElecIcons.VisibilityOff,
                         tint = Color(0xFFFB7185),
                         ink = ink,
                         onClick = { onHide(current) },

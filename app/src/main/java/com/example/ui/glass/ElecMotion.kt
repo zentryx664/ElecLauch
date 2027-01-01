@@ -14,52 +14,49 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 
 /**
- * Spring animation specs calibrated directly from SwiftUI (response, dampingFraction)
- * to recreate authentic iPhone physics without sluggish overshoot or frame drops.
+ * Creamy, continuous liquid spring physics inspired by iOS fluidity.
+ * Tuned with high damping ratios (0.84..0.94) so motion glides seamlessly with zero harsh snaps.
  */
 object ElecMotion {
-    // SwiftUI .spring(response: 0.28, dampingFraction: 0.82)
+    // Silky responsive touch response
     val iOSSnappy = spring<Float>(
-        dampingRatio = 0.82f,
-        stiffness = 750f,
+        dampingRatio = 0.88f,
+        stiffness = 480f,
     )
 
-    // SwiftUI .spring(response: 0.38, dampingFraction: 0.86)
+    // Smooth balanced settle for panels & overlays
     val iOSBalanced = spring<Float>(
-        dampingRatio = 0.86f,
-        stiffness = 380f,
+        dampingRatio = 0.90f,
+        stiffness = 300f,
     )
 
-    // SwiftUI .spring(response: 0.36, dampingFraction: 0.68)
+    // Gentle liquid bloom bounce (subtle, never jittery)
     val iOSBouncy = spring<Float>(
-        dampingRatio = 0.68f,
-        stiffness = 420f,
+        dampingRatio = 0.78f,
+        stiffness = 320f,
     )
 
     val iOSBouncyDp = spring<Dp>(
-        dampingRatio = 0.68f,
-        stiffness = 420f,
+        dampingRatio = 0.80f,
+        stiffness = 310f,
     )
 
-    // SwiftUI .spring(response: 0.48, dampingFraction: 0.90)
+    // Ultra-creamy continuous liquid motion for screen recession & volume fill
     val iOSFluid = spring<Float>(
-        dampingRatio = 0.90f,
-        stiffness = 260f,
+        dampingRatio = 0.94f,
+        stiffness = 220f,
     )
 
     val iOSOffsetSpring = spring<IntOffset>(
-        dampingRatio = 0.84f,
-        stiffness = 420f,
+        dampingRatio = 0.90f,
+        stiffness = 310f,
     )
 
     val iOSMicroSpring = spring<Float>(
         dampingRatio = Spring.DampingRatioNoBouncy,
-        stiffness = 1200f,
+        stiffness = 860f,
     )
 
-    /**
-     * Rubber-band resistance curve mirroring UIScrollView overscroll feel.
-     */
     fun rubberBand(distance: Float, limit: Float = 240f, coefficient: Float = 0.55f): Float {
         if (distance == 0f) return 0f
         val absD = kotlin.math.abs(distance)
@@ -68,9 +65,6 @@ object ElecMotion {
     }
 }
 
-/**
- * Tactile iOS-like press bounce executed entirely on the RenderThread via graphicsLayer.
- */
 fun Modifier.iosPressScale(
     interactionSource: InteractionSource,
     pressedScale: Float = 0.90f,

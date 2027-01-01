@@ -57,6 +57,7 @@ fun StretchedGlassClock(
     stretchFactor: Float,
     isLightWallpaper: Boolean,
     hapticsEnabled: Boolean,
+    isResumed: Boolean = true,
     onStretchCommit: (Float) -> Unit,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
@@ -67,11 +68,11 @@ fun StretchedGlassClock(
     val is24h = remember(context) { android.text.format.DateFormat.is24HourFormat(context) }
 
     var now by remember { mutableStateOf(Date()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isResumed) {
+        if (!isResumed) return@LaunchedEffect
         while (true) {
             now = Date()
-            // Align tick to the next exact second boundary for crisp Apple clock accuracy
-            val msToNext = (1_000L - (System.currentTimeMillis() % 1_000L)).coerceAtLeast(100L)
+            val msToNext = (10_000L - (System.currentTimeMillis() % 10_000L)).coerceAtLeast(500L)
             delay(msToNext)
         }
     }
@@ -90,9 +91,8 @@ fun StretchedGlassClock(
     val dateFormat = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()) }
     val dateColor = if (isLightWallpaper) Color(0xCC0F172A) else Color(0xE0F1F5F9)
 
-    // Translucent glass numeral gradient shifting with tilt direction
-    val lightY = glassState.lightDirection.y
-    val glassTextBrush = remember(glassState.enabled, isLightWallpaper, lightY) {
+    // Translucent glass numeral gradient
+    val glassTextBrush = remember(glassState.enabled, isLightWallpaper) {
         if (glassState.enabled) {
             if (isLightWallpaper) {
                 Brush.verticalGradient(

@@ -31,14 +31,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeMute
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -159,7 +153,7 @@ private fun WhiteLiquidPillVolumeBar(
     val displayLevel = if (volumeState.mediaMuted) 0f else volumeState.media
     val smoothLevel by animateFloatAsState(
         targetValue = displayLevel,
-        animationSpec = ElecMotion.iOSSnappy,
+        animationSpec = ElecMotion.iOSFluid,
         label = "pill_volume",
     )
     val capsuleWidth by animateDpAsState(
@@ -230,9 +224,9 @@ private fun WhiteLiquidPillVolumeBar(
             )
             Icon(
                 imageVector = when {
-                    volumeState.mediaMuted || smoothLevel <= 0.01f -> Icons.AutoMirrored.Rounded.VolumeOff
-                    smoothLevel < 0.45f -> Icons.AutoMirrored.Rounded.VolumeMute
-                    else -> Icons.AutoMirrored.Rounded.VolumeUp
+                    volumeState.mediaMuted || smoothLevel <= 0.01f -> ElecIcons.VolumeOff
+                    smoothLevel < 0.45f -> ElecIcons.VolumeMute
+                    else -> ElecIcons.VolumeUp
                 },
                 contentDescription = "Toggle mute",
                 tint = if (smoothLevel > 0.20f) Color(0xFF141820) else ink,
@@ -248,7 +242,7 @@ private fun WhiteLiquidPillVolumeBar(
             modifier = Modifier.testTag("volume_expand_button"),
         ) {
             Icon(
-                imageVector = Icons.Rounded.MoreHoriz,
+                imageVector = ElecIcons.MoreHoriz,
                 contentDescription = "Open full volume mixer",
                 tint = ink.copy(alpha = 0.85f),
                 modifier = Modifier.size(20.dp),
@@ -303,8 +297,8 @@ private fun WhiteGlassVolumeMixer(
         WhiteGlassChannelSlider(
             label = "Media",
             value = if (volumeState.mediaMuted) 0f else volumeState.media,
-            icon = if (volumeState.mediaMuted) Icons.AutoMirrored.Rounded.VolumeOff
-            else Icons.AutoMirrored.Rounded.VolumeUp,
+            icon = if (volumeState.mediaMuted) ElecIcons.VolumeOff
+            else ElecIcons.VolumeUp,
             ink = ink,
             isLight = isLight,
             onIconClick = onToggleMute,
@@ -313,7 +307,7 @@ private fun WhiteGlassVolumeMixer(
         WhiteGlassChannelSlider(
             label = "Ringtone",
             value = volumeState.ring,
-            icon = Icons.Rounded.PhoneInTalk,
+            icon = ElecIcons.PhoneInTalk,
             ink = ink,
             isLight = isLight,
             onIconClick = null,
@@ -331,7 +325,7 @@ private fun WhiteGlassVolumeMixer(
         WhiteGlassChannelSlider(
             label = "Alarm",
             value = volumeState.alarm,
-            icon = Icons.Rounded.Alarm,
+            icon = ElecIcons.Alarm,
             ink = ink,
             isLight = isLight,
             onIconClick = null,

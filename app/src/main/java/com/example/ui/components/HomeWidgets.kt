@@ -17,9 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.NightsStay
-import androidx.compose.material.icons.rounded.WbSunny
-import androidx.compose.material.icons.rounded.WbTwilight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -72,6 +69,7 @@ fun HomeWidgetsStack(
     clockTimeZone: ClockTimeZoneOption,
     use24HourClock: Boolean,
     showClockSeconds: Boolean,
+    isResumed: Boolean = true,
     onToggleReminder: (String) -> Unit,
     onOpenClock: () -> Unit,
     onOpenCalendar: () -> Unit,
@@ -95,10 +93,12 @@ fun HomeWidgetsStack(
     }
 
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isResumed, showClockSeconds) {
+        if (!isResumed) return@LaunchedEffect
         while (true) {
             nowMs = System.currentTimeMillis()
-            val delayMs = (1000L - (nowMs % 1000L)).coerceAtLeast(150L)
+            val step = if (showClockSeconds) 1000L else 15000L
+            val delayMs = (step - (nowMs % step)).coerceAtLeast(200L)
             delay(delayMs)
         }
     }
@@ -130,9 +130,9 @@ fun HomeWidgetsStack(
         else -> "Night"
     }
     val skyIcon = when (hourOfDay) {
-        in 6..16 -> Icons.Rounded.WbSunny
-        in 17..19 -> Icons.Rounded.WbTwilight
-        else -> Icons.Rounded.NightsStay
+        in 6..16 -> ElecIcons.WbSunny
+        in 17..19 -> ElecIcons.WbTwilight
+        else -> ElecIcons.NightsStay
     }
     val skyIconTint = when (hourOfDay) {
         in 6..16 -> Color(0xFFFFD60A)

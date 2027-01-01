@@ -13,9 +13,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
@@ -23,7 +21,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -33,12 +30,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.PushPin
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,17 +55,19 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.DefaultLauncherHelper
-import com.example.data.ElecSystemBridge
 import com.example.data.IconLaunchAnimation
 import com.example.data.InstalledAppInfo
-import com.example.data.TabletLayoutMode
 import com.example.ui.ActiveOverlay
 import com.example.ui.ElecLauncherViewModel
 import com.example.ui.components.AppLibraryOverlay
 import com.example.ui.components.ControlCenterOverlay
 import com.example.ui.components.CustomizeBottomSheet
+import com.example.ui.components.ElecIcons
 import com.example.ui.components.SpotlightSearchOverlay
 import com.example.ui.components.VolumeHudOverlay
 import com.example.ui.glass.ElecMotion
@@ -79,10 +77,8 @@ import com.example.ui.glass.ProvideLiquidGlassState
 import com.example.ui.glass.liquidGlassSurface
 import com.example.ui.glass.rememberGlassLightDirection
 import com.example.ui.screens.HomeScreen
-import com.example.ui.screens.LockScreenOverlay
 import com.example.ui.screens.StudioSettingsScreen
 import com.example.ui.theme.ElecLauchTheme
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -112,6 +108,11 @@ class MainActivity : ComponentActivity() {
                 },
             )
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        viewModel.onHostPaused()
     }
 
     override fun onResume() {
@@ -152,22 +153,30 @@ private fun ElecLauchApp(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Strict foreground gate: pauses ALL loops, tickers, and sensors when another app opens.
+    var isResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isResumed = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> isResumed = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var rootSize by remember { mutableStateOf(Size.Zero) }
-    var parallaxFraction by remember { mutableFloatStateOf(0f) }
+    // Stored as State<Float> so horizontal paging updates graphicsLayer & AGSL draw pass directly
+    // with ZERO root recomposition!
+    val parallaxOffsetPxState = remember { mutableFloatStateOf(0f) }
 
     val fluidTransition = remember(scope) { FluidAppTransitionState(scope) }
-
-    // Continuous 0f (Locked) .. 1f (Unlocked Home) Animatable driving the iPhone pop-out motion blur!
-    val unlockAnim = remember { Animatable(if (state.isLocked) 0f else 1f) }
-    LaunchedEffect(state.isLocked, state.settingsLoaded) {
-        if (!state.settingsLoaded) return@LaunchedEffect
-        val target = if (state.isLocked) 0f else 1f
-        unlockAnim.animateTo(
-            targetValue = target,
-            animationSpec = spring(dampingRatio = 0.80f, stiffness = 240f),
-        )
-    }
 
     LaunchedEffect(resumeSignal) {
         fluidTransition.settleOnResume()
@@ -193,8 +202,9 @@ private fun ElecLauchApp(
     )
     val effectiveRecession = maxOf(overlayRecession, fluidTransition.progress.value)
 
-    val lightDir by rememberGlassLightDirection(
-        enabled = state.settings.liquidGlassEnabled && state.settings.tiltHighlights,
+    // Keep as State<Offset> — NEVER read `.value` here so tilt never triggers tree recomposition!
+    val lightDirState = rememberGlassLightDirection(
+        enabled = isResumed && state.settings.liquidGlassEnabled && state.settings.tiltHighlights,
     )
 
     val tintColor = remember(state.settings.tintHue) {
@@ -228,21 +238,32 @@ private fun ElecLauchApp(
     val maxParallaxPx = remember(rootSize.width) {
         (rootSize.width * 0.04f).coerceAtLeast(0f)
     }
-    val parallaxOffsetPx = (parallaxFraction - 0.5f) * 2f * maxParallaxPx
 
-    val glassState = LiquidGlassState(
-        enabled = state.settings.liquidGlassEnabled,
-        refraction = state.settings.refraction,
-        dispersion = state.settings.dispersion,
-        blurRadius = state.settings.blurRadius,
-        tiltHighlights = state.settings.tiltHighlights,
-        isLightBackdrop = state.isLightWallpaper,
-        sharpBitmap = state.sharpWallpaper,
-        blurredBitmap = state.blurredWallpaper,
-        rootSize = rootSize,
-        parallaxOffsetPx = parallaxOffsetPx,
-        lightDirection = lightDir,
-    )
+    val glassState = remember(
+        state.settings.liquidGlassEnabled,
+        state.settings.refraction,
+        state.settings.dispersion,
+        state.settings.blurRadius,
+        state.settings.tiltHighlights,
+        state.isLightWallpaper,
+        state.sharpWallpaper,
+        state.blurredWallpaper,
+        rootSize,
+    ) {
+        LiquidGlassState(
+            enabled = state.settings.liquidGlassEnabled,
+            refraction = state.settings.refraction,
+            dispersion = state.settings.dispersion,
+            blurRadius = state.settings.blurRadius,
+            tiltHighlights = state.settings.tiltHighlights,
+            isLightBackdrop = state.isLightWallpaper,
+            sharpBitmap = state.sharpWallpaper,
+            blurredBitmap = state.blurredWallpaper,
+            rootSize = rootSize,
+            parallaxOffsetPxState = parallaxOffsetPxState,
+            lightDirectionState = lightDirState,
+        )
+    }
 
     val launchWithFluidMorph: (InstalledAppInfo, android.view.View, Rect) -> Unit =
         { app, view, bounds ->
@@ -258,7 +279,7 @@ private fun ElecLauchApp(
 
     ElecLauchTheme(darkTheme = !state.isLightWallpaper) {
         ProvideLiquidGlassState(state = glassState) {
-            BoxWithConstraints(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0xFF0A0908))
@@ -266,13 +287,7 @@ private fun ElecLauchApp(
                         rootSize = Size(it.width.toFloat(), it.height.toFloat())
                     },
             ) {
-                val isTabletMode = when (state.settings.tabletLayoutMode) {
-                    TabletLayoutMode.IPAD -> true
-                    TabletLayoutMode.PHONE -> false
-                    TabletLayoutMode.AUTO -> maxWidth >= 600.dp
-                }
-
-                // Full-bleed iOS 26 Ocean Home Wallpaper with depth & dim toggle
+                // Full-bleed Wallpaper with GPU-only depth & parallax transform
                 val wp = state.sharpWallpaper
                 if (wp != null) {
                     Image(
@@ -282,11 +297,10 @@ private fun ElecLauchApp(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                val unlockZoom = 1.08f + (1f - unlockAnim.value) * 0.06f
-                                val depth = unlockZoom + effectiveRecession * 0.04f
+                                val depth = 1.08f + effectiveRecession * 0.04f
                                 scaleX = depth
                                 scaleY = depth
-                                translationX = -parallaxOffsetPx
+                                translationX = -parallaxOffsetPxState.floatValue
                             },
                     )
                 }
@@ -299,7 +313,6 @@ private fun ElecLauchApp(
                     )
                 }
 
-                // Core Home Screen with pop-out motion blur unlock animation + iPad Tablet Mode + Search Pill
                 HomeScreen(
                     apps = state.installedApps,
                     reminders = state.reminders,
@@ -308,8 +321,8 @@ private fun ElecLauchApp(
                     isLightWallpaper = state.isLightWallpaper,
                     statusToast = state.statusToast,
                     recessionProgress = effectiveRecession,
-                    unlockProgress = unlockAnim.value,
                     isCustomizing = state.activeOverlay == ActiveOverlay.CUSTOMIZE,
+                    isResumed = isResumed,
                     onLaunchApp = launchWithFluidMorph,
                     onLongPressApp = viewModel::openAppContextMenu,
                     onToggleReminder = viewModel::toggleReminder,
@@ -328,10 +341,12 @@ private fun ElecLauchApp(
                         )
                         viewModel.openOverlay(ActiveOverlay.STUDIO_SETTINGS)
                     },
-                    onParallaxChanged = { parallaxFraction = it },
+                    onParallaxChanged = { frac ->
+                        parallaxOffsetPxState.floatValue = (frac - 0.5f) * 2f * maxParallaxPx
+                    },
                 )
 
-                // Held App quick-action pill (Pin / Info / Hide) hovering above Customize sheet
+                // Held App quick-action pill
                 val heldApp = state.selectedAppForMenu
                 AnimatedVisibility(
                     visible = state.activeOverlay == ActiveOverlay.CUSTOMIZE && heldApp != null,
@@ -365,22 +380,22 @@ private fun ElecLauchApp(
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(48.dp)
                                         .clip(CircleShape)
                                         .background(Color.White.copy(alpha = 0.16f))
                                         .clickable { viewModel.togglePinToDock(heldApp) },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.PushPin,
+                                        imageVector = ElecIcons.PushPin,
                                         contentDescription = if (pinned) "Unpin" else "Pin",
                                         tint = if (pinned) Color(0xFF64D2FF) else Color.White,
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(48.dp)
                                         .clip(CircleShape)
                                         .background(Color.White.copy(alpha = 0.16f))
                                         .clickable { viewModel.openAppInfo(heldApp) },
@@ -390,23 +405,23 @@ private fun ElecLauchApp(
                                         imageVector = Icons.Rounded.Info,
                                         contentDescription = "Info",
                                         tint = Color.White,
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                                 if (!heldApp.isElecLauch) {
                                     Box(
                                         modifier = Modifier
-                                            .size(36.dp)
+                                            .size(48.dp)
                                             .clip(CircleShape)
                                             .background(Color.White.copy(alpha = 0.16f))
                                             .clickable { viewModel.toggleHideApp(heldApp) },
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.VisibilityOff,
+                                            imageVector = ElecIcons.VisibilityOff,
                                             contentDescription = "Hide",
                                             tint = Color(0xFFFB7185),
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }
@@ -415,7 +430,6 @@ private fun ElecLauchApp(
                     }
                 }
 
-                // Bottom "Customize" Liquid Glass Sheet
                 CustomizeBottomSheet(
                     visible = state.activeOverlay == ActiveOverlay.CUSTOMIZE,
                     settings = state.settings,
@@ -441,7 +455,6 @@ private fun ElecLauchApp(
                     onDismiss = viewModel::closeOverlay,
                 )
 
-                // App Library Drawer Overlay
                 AppLibraryOverlay(
                     visible = state.activeOverlay == ActiveOverlay.APP_DRAWER,
                     apps = state.installedApps,
@@ -455,7 +468,6 @@ private fun ElecLauchApp(
                     onClose = viewModel::closeOverlay,
                 )
 
-                // Spotlight Quick Search Overlay
                 SpotlightSearchOverlay(
                     visible = state.activeOverlay == ActiveOverlay.SPOTLIGHT,
                     apps = state.installedApps,
@@ -474,7 +486,6 @@ private fun ElecLauchApp(
                     onClose = viewModel::closeOverlay,
                 )
 
-                // Liquid Glass Control Center Overlay
                 ControlCenterOverlay(
                     visible = state.activeOverlay == ActiveOverlay.CONTROL_PANEL,
                     settings = state.settings,
@@ -497,7 +508,7 @@ private fun ElecLauchApp(
                     onClose = viewModel::closeOverlay,
                 )
 
-                // Apple-style Icon-Origin Fluid Zoom Container for ElecLauch Studio (respects selected launch animation!)
+                // Creamy Liquid Icon-Origin Zoom Container for Settings
                 val studioProgress = fluidTransition.progress.value
                 val showStudio = state.activeOverlay == ActiveOverlay.STUDIO_SETTINGS ||
                     (!fluidTransition.isAnimatingExternal && studioProgress > 0.01f)
@@ -517,17 +528,17 @@ private fun ElecLauchApp(
                             .graphicsLayer {
                                 when (state.settings.iconLaunchAnimation) {
                                     IconLaunchAnimation.SLIDE_FLOAT -> {
-                                        translationY = (1f - studioProgress) * size.height * 0.16f
-                                        scaleX = 0.94f + 0.06f * studioProgress
-                                        scaleY = 0.94f + 0.06f * studioProgress
+                                        translationY = (1f - studioProgress) * size.height * 0.14f
+                                        scaleX = 0.95f + 0.05f * studioProgress
+                                        scaleY = 0.95f + 0.05f * studioProgress
                                     }
                                     IconLaunchAnimation.SPRING_POP -> {
-                                        val s = 0.72f + 0.28f * studioProgress.coerceIn(0f, 1.1f)
+                                        val s = 0.78f + 0.22f * studioProgress.coerceIn(0f, 1.06f)
                                         scaleX = s
                                         scaleY = s
                                     }
                                     else -> {
-                                        val s = 0.16f + 0.84f * studioProgress.coerceIn(0f, 1.08f)
+                                        val s = 0.18f + 0.82f * studioProgress.coerceIn(0f, 1.06f)
                                         scaleX = s
                                         scaleY = s
                                         transformOrigin = TransformOrigin(originX, originY)
@@ -542,8 +553,8 @@ private fun ElecLauchApp(
                             settings = state.settings,
                             iconPacks = state.iconPacks,
                             isDefaultHome = state.isDefaultHome,
-                            hasNotificationAccess = state.hasNotificationAccess,
                             isLightWallpaper = state.isLightWallpaper,
+                            isResumed = isResumed,
                             onUpdateSettings = viewModel::updateSettings,
                             onStartTimer = viewModel::startTimer,
                             onPauseTimer = viewModel::pauseTimer,
@@ -562,9 +573,6 @@ private fun ElecLauchApp(
                                     DefaultLauncherHelper.openHomeSettings(context)
                                 }
                             },
-                            onOpenNotificationAccess = {
-                                ElecSystemBridge.openNotificationAccessSettings(context)
-                            },
                             onClose = {
                                 fluidTransition.closeInternal {
                                     viewModel.closeOverlay()
@@ -574,7 +582,7 @@ private fun ElecLauchApp(
                     }
                 }
 
-                // External App Launch Glass Zoom Pulse Overlay
+                // External App Launch Liquid Glass Pulse
                 if (fluidTransition.isAnimatingExternal && studioProgress > 0.02f) {
                     val oRect = fluidTransition.originRect
                     val originX = if (rootSize.width > 1f && !oRect.isEmpty) {
@@ -587,11 +595,11 @@ private fun ElecLauchApp(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                val s = 0.20f + 0.85f * studioProgress
+                                val s = 0.22f + 0.80f * studioProgress
                                 scaleX = s
                                 scaleY = s
                                 transformOrigin = TransformOrigin(originX, originY)
-                                alpha = (studioProgress * 0.65f).coerceIn(0f, 0.65f)
+                                alpha = (studioProgress * 0.58f).coerceIn(0f, 0.58f)
                                 shape = RoundedCornerShape(((1f - studioProgress) * 44f).coerceAtLeast(0f).dp)
                                 clip = true
                             }
@@ -602,38 +610,6 @@ private fun ElecLauchApp(
                     )
                 }
 
-                // Exact iOS 26 Liquid Glass Lock Screen (Sunset + Music Player + Live Notifications + NO Battery!)
-                if (unlockAnim.value < 0.995f) {
-                    LockScreenOverlay(
-                        unlockProgress = unlockAnim.value,
-                        settings = state.settings,
-                        lockWallpaper = state.lockSharpWallpaper,
-                        notifications = state.notifications,
-                        mediaState = state.mediaState,
-                        isTabletMode = isTabletMode,
-                        onDragUnlock = { progress ->
-                            scope.launch { unlockAnim.snapTo(progress) }
-                        },
-                        onDragUnlockEnd = { finalProgress ->
-                            if (finalProgress > 0.28f) {
-                                viewModel.setLocked(false)
-                            } else {
-                                scope.launch {
-                                    unlockAnim.animateTo(
-                                        0f,
-                                        spring(dampingRatio = 0.78f, stiffness = 360f),
-                                    )
-                                }
-                            }
-                        },
-                        onTapUnlock = { viewModel.setLocked(false) },
-                        onPauseTimer = viewModel::pauseTimer,
-                        onResumeTimer = viewModel::resumeTimer,
-                        onResetTimer = viewModel::resetTimer,
-                    )
-                }
-
-                // Pure White Liquid Pill + Liquid Glass Volume HUD
                 VolumeHudOverlay(
                     visible = state.isVolumeHudVisible,
                     expanded = state.isVolumeHudExpanded,

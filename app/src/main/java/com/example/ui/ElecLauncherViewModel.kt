@@ -10,17 +10,15 @@ import android.view.View
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.R
-import com.example.data.ActiveMediaState
 import com.example.data.AppRepository
 import com.example.data.DefaultLauncherHelper
-import com.example.data.ElecSystemBridge
 import com.example.data.GestureAction
 import com.example.data.IconPackInfo
 import com.example.data.InstalledAppInfo
 import com.example.data.LauncherSettings
-import com.example.data.LockNotificationItem
 import com.example.data.ReminderItem
 import com.example.data.SettingsRepository
+import com.example.data.TabletLayoutMode
 import com.example.data.VolumeController
 import com.example.data.VolumeState
 import com.example.data.WallpaperPreset
@@ -57,17 +55,12 @@ data class LauncherUiState(
     val isLoadingApps: Boolean = true,
     val sharpWallpaper: Bitmap? = null,
     val blurredWallpaper: Bitmap? = null,
-    val lockSharpWallpaper: Bitmap? = null,
     val isLightWallpaper: Boolean = false,
     val activeOverlay: ActiveOverlay = ActiveOverlay.NONE,
-    val isLocked: Boolean = true,
     val volumeState: VolumeState = VolumeState(),
     val isVolumeHudVisible: Boolean = false,
     val isVolumeHudExpanded: Boolean = false,
     val isDefaultHome: Boolean = false,
-    val hasNotificationAccess: Boolean = false,
-    val notifications: List<LockNotificationItem> = emptyList(),
-    val mediaState: ActiveMediaState? = null,
     val searchQuery: String = "",
     val selectedAppForMenu: InstalledAppInfo? = null,
     val statusToast: String? = null,
@@ -90,7 +83,6 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
         LauncherUiState(
             volumeState = volumeController.readState(),
             isDefaultHome = DefaultLauncherHelper.isDefaultHome(appContext),
-            hasNotificationAccess = ElecSystemBridge.hasNotificationAccess(appContext),
         )
     )
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
@@ -99,12 +91,10 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
     private var toastJob: Job? = null
     private var lastLoadedIconPack: String? = "__init__"
     private var lastWallpaperKey: String = "__init__"
-    private var lastLockWallpaperKey: String = "__init__"
 
     init {
         viewModelScope.launch {
             settingsRepository.settingsFlow.collect { settings ->
-                val isFirstLoad = !_uiState.value.settingsLoaded
                 val updatedReminders = baseReminders.map { r ->
                     r.copy(done = settings.doneReminderIds.contains(r.id))
                 }
@@ -113,7 +103,6 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
                         settings = settings,
                         settingsLoaded = true,
                         reminders = updatedReminders,
-                        isLocked = if (isFirstLoad) settings.showLockScreenOnLaunch else state.isLocked,
                     )
                 }
 
@@ -121,12 +110,6 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
                 if (wpKey != lastWallpaperKey) {
                     lastWallpaperKey = wpKey
                     loadWallpaperBitmaps(settings.wallpaperPreset, settings.customWallpaperUri)
-                }
-
-                val lockKey = "${settings.lockWallpaperPreset.id}:${settings.customWallpaperUri ?: ""}"
-                if (lockKey != lastLockWallpaperKey) {
-                    lastLockWallpaperKey = lockKey
-                    loadLockWallpaperBitmap(settings.lockWallpaperPreset, settings.customWallpaperUri)
                 }
 
                 if (settings.externalIconPackPackage != lastLoadedIconPack) {
@@ -137,28 +120,24 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
         }
 
         viewModelScope.launch {
-            ElecSystemBridge.notifications.collect { list ->
-                _uiState.update { it.copy(notifications = list) }
-            }
-        }
-
-        viewModelScope.launch {
-            ElecSystemBridge.mediaState.collect { media ->
-                _uiState.update { it.copy(mediaState = media) }
-            }
-        }
-
-        viewModelScope.launch {
             val packs = appRepository.loadInstalledIconPacks()
             _uiState.update { it.copy(iconPacks = packs) }
         }
+    }
+
+    /**
+     * Cancels transient UI timers when user leaves ElecLauch to open another app,
+     * keeping background CPU usage at zero.
+     */
+    fun onHostPaused() {
+        volumeHideJob?.cancel()
+        toastJob?.cancel()
     }
 
     fun refreshDefaultHomeStatus() {
         _uiState.update {
             it.copy(
                 isDefaultHome = DefaultLauncherHelper.isDefaultHome(appContext),
-                hasNotificationAccess = ElecSystemBridge.hasNotificationAccess(appContext),
                 volumeState = volumeController.readState(),
             )
         }
@@ -246,16 +225,6 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun setLocked(locked: Boolean) {
-        _uiState.update {
-            it.copy(
-                isLocked = locked,
-                activeOverlay = if (locked) ActiveOverlay.NONE else it.activeOverlay,
-                selectedAppForMenu = null,
-            )
-        }
-    }
-
     fun setClockStretch(factor: Float) {
         updateSettings { it.copy(clockStretchFactor = factor.coerceIn(1.0f, 1.95f)) }
     }
@@ -282,7 +251,7 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
                 list.remove(pkg)
                 showToast("Unpinned")
             } else {
-                val maxPins = if (current.tabletLayoutMode == com.example.data.TabletLayoutMode.IPAD) 6 else 4
+                val maxPins = if (current.tabletLayoutMode == TabletLayoutMode.IPAD) 6 else 4
                 if (list.size >= maxPins) list.removeAt(0)
                 list.add(pkg)
                 showToast("Pinned")
@@ -297,11 +266,7 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
         val pkg = app.packageName
         updateSettings { current ->
             val next = current.hiddenPackages.toMutableSet()
-            if (next.contains(pkg)) {
-                next.remove(pkg)
-            } else {
-                next.add(pkg)
-            }
+            if (next.contains(pkg)) next.remove(pkg) else next.add(pkg)
             current.copy(hiddenPackages = next)
         }
         _uiState.update { it.copy(selectedAppForMenu = null) }
@@ -351,7 +316,6 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
             GestureAction.CONTROL_PANEL -> openOverlay(ActiveOverlay.CONTROL_PANEL)
             GestureAction.VOLUME_HUD -> showVolumeHud(expanded = false)
             GestureAction.CUSTOMIZE -> openOverlay(ActiveOverlay.CUSTOMIZE)
-            GestureAction.LOCK_SCREEN -> setLocked(true)
             GestureAction.SETTINGS -> openOverlay(ActiveOverlay.STUDIO_SETTINGS)
             GestureAction.TOGGLE_GLASS -> {
                 val next = !_uiState.value.settings.liquidGlassEnabled
@@ -423,12 +387,12 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
         toastJob?.cancel()
         _uiState.update { it.copy(statusToast = message) }
         toastJob = viewModelScope.launch {
-            delay(2000L)
+            delay(1800L)
             _uiState.update { it.copy(statusToast = null) }
         }
     }
 
-    private fun scheduleVolumeAutoHide(durationMs: Long = 3800L) {
+    private fun scheduleVolumeAutoHide(durationMs: Long = 3600L) {
         volumeHideJob?.cancel()
         volumeHideJob = viewModelScope.launch {
             delay(durationMs)
@@ -440,7 +404,7 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch(Dispatchers.IO) {
             val decoded = loadPresetBitmap(preset, customUri)
             if (decoded != null) {
-                val blurred = createBlurredBackdropBitmap(decoded, scaleFactor = 0.22f, radius = 14)
+                val blurred = createBlurredBackdropBitmap(decoded, scaleFactor = 0.16f, radius = 10)
                 val isLight = if (preset == WallpaperPreset.CUSTOM) {
                     estimateIsLightBitmap(decoded)
                 } else {
@@ -454,17 +418,6 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
                             isLightWallpaper = isLight,
                         )
                     }
-                }
-            }
-        }
-    }
-
-    private fun loadLockWallpaperBitmap(preset: WallpaperPreset, customUri: String?) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val decoded = loadPresetBitmap(preset, customUri)
-            if (decoded != null) {
-                withContext(Dispatchers.Main) {
-                    _uiState.update { it.copy(lockSharpWallpaper = decoded) }
                 }
             }
         }
@@ -488,9 +441,10 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
     private fun decodeSampledFromRes(resId: Int): Bitmap? = runCatching {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeResource(appContext.resources, resId, opts)
-        opts.inSampleSize = calculateInSampleSize(opts.outWidth, opts.outHeight, 1080, 2160)
+        opts.inSampleSize = calculateInSampleSize(opts.outWidth, opts.outHeight, 1080, 1920)
         opts.inJustDecodeBounds = false
-        opts.inPreferredConfig = Bitmap.Config.ARGB_8888
+        // RGB_565 cuts wallpaper RAM in half with zero alpha needed
+        opts.inPreferredConfig = Bitmap.Config.RGB_565
         BitmapFactory.decodeResource(appContext.resources, resId, opts)
     }.getOrNull()
 
@@ -500,8 +454,8 @@ class ElecLauncherViewModel(application: Application) : AndroidViewModel(applica
             BitmapFactory.decodeStream(it, null, boundsOpts)
         }
         val opts = BitmapFactory.Options().apply {
-            inSampleSize = calculateInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, 1080, 2160)
-            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inSampleSize = calculateInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, 1080, 1920)
+            inPreferredConfig = Bitmap.Config.RGB_565
         }
         appContext.contentResolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, opts)

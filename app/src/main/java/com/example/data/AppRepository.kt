@@ -21,7 +21,7 @@ import org.xmlpull.v1.XmlPullParser
 class AppRepository(private val context: Context) {
 
     private val pm: PackageManager = context.packageManager
-    private val iconCache = LruCache<String, Bitmap>(160)
+    private val iconCache = LruCache<String, Bitmap>(96)
 
     /**
      * Queries real launchable apps installed on the device.
@@ -60,7 +60,7 @@ class AppRepository(private val context: Context) {
                         targetPkg = pkg,
                         targetActivity = act,
                     ) ?: runCatching { info.loadIcon(pm) }.getOrNull()
-                    drawable?.toSquareBitmap(168)?.also { iconCache.put(cacheKey, it) }
+                    drawable?.toSquareBitmap(120)?.also { iconCache.put(cacheKey, it) }
                 }
 
                 InstalledAppInfo(

@@ -51,7 +51,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -62,7 +61,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.IconLoopAnimation
 import com.example.data.IconMaskShape
@@ -113,6 +111,7 @@ fun AppIconTile(
     loopSpeed: Float = 1.0f,
     touchEffect: IconTouchEffect = IconTouchEffect.SQUISH,
     jiggleEnabled: Boolean = false,
+    isResumed: Boolean = true,
     phaseSeed: Int = 0,
     onClick: (android.view.View, Rect) -> Unit,
     onLongClick: () -> Unit,
@@ -138,12 +137,12 @@ fun AppIconTile(
         label = "icon_press_scale",
     )
 
-    // Smooth GPU loop animation phase (only allocated when active!)
+    // Smooth GPU loop animation phase — halted automatically when app leaves foreground!
     val speed = loopSpeed.coerceIn(0.4f, 2.2f)
-    val needsLoop = loopAnimation != IconLoopAnimation.NONE || jiggleEnabled
+    val needsLoop = isResumed && (loopAnimation != IconLoopAnimation.NONE || jiggleEnabled)
     val phase = if (needsLoop) {
         val infinite = rememberInfiniteTransition(label = "icon_loop_${app.packageName}")
-        val durationMs = (2400f / speed).toInt().coerceAtLeast(600)
+        val durationMs = (2600f / speed).toInt().coerceAtLeast(650)
         val raw by infinite.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
@@ -268,9 +267,10 @@ fun AppIconTile(
                             cornerRadius = cornerRadius,
                             tintOverride = if (useDarkGlass) Color(0xFF1A1817) else Color(0xFFEAF3FF),
                             tintAlphaOverride = if (useDarkGlass) 0.34f else 0.24f,
-                            refractionMultiplier = 1.12f,
+                            refractionMultiplier = 1.0f,
                             blurMixOverride = 0.34f,
                             strokeAlpha = 0.72f,
+                            fastGlass = true,
                         )
                         isTintedGlass -> Modifier.liquidGlassSurface(
                             cornerRadius = cornerRadius,
@@ -279,6 +279,7 @@ fun AppIconTile(
                             refractionMultiplier = 1.0f,
                             blurMixOverride = 0.38f,
                             strokeAlpha = 0.62f,
+                            fastGlass = true,
                         )
                         isDarkStyle -> Modifier
                             .clip(shape)
@@ -294,14 +295,9 @@ fun AppIconTile(
         ) {
             when {
                 app.isElecLauch && !isClearGlass && !isTintedGlass -> {
-                    val previewPainter = if (LocalInspectionMode.current) {
-                        painterResource(R.drawable.eleclauch_logo)
-                    } else null
-                    AsyncImage(
-                        model = R.drawable.eleclauch_logo,
+                    Image(
+                        painter = painterResource(R.drawable.eleclauch_logo),
                         contentDescription = stringResource(R.string.cd_eleclauch_logo),
-                        placeholder = previewPainter,
-                        error = previewPainter,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
@@ -316,14 +312,9 @@ fun AppIconTile(
                     )
                 }
                 app.isElecLauch -> {
-                    val previewPainter = if (LocalInspectionMode.current) {
-                        painterResource(R.drawable.eleclauch_logo)
-                    } else null
-                    AsyncImage(
-                        model = R.drawable.eleclauch_logo,
+                    Image(
+                        painter = painterResource(R.drawable.eleclauch_logo),
                         contentDescription = stringResource(R.string.cd_eleclauch_logo),
-                        placeholder = previewPainter,
-                        error = previewPainter,
                         colorFilter = fallbackColorFilter,
                         alpha = 0.90f,
                         contentScale = ContentScale.Crop,

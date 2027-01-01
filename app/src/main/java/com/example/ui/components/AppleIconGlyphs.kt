@@ -11,20 +11,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.Contacts
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Mail
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.ShoppingBag
-import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -123,7 +112,7 @@ fun AppleGlassGlyph(
         AppleGlyphKind.CAMERA -> CameraLensGlyph(tint = tint, modifier = modifier.size(iconSize * 0.80f))
         AppleGlyphKind.CLOCK -> LiveClockGlyph(tint = tint, modifier = modifier.size(iconSize * 0.74f))
         AppleGlyphKind.FACETIME -> Icon(
-            imageVector = Icons.Rounded.Videocam,
+            imageVector = ElecIcons.Videocam,
             contentDescription = null,
             tint = tint,
             modifier = modifier.size(iconSize * 0.58f),
@@ -135,37 +124,37 @@ fun AppleGlassGlyph(
             modifier = modifier.size(iconSize * 0.52f),
         )
         AppleGlyphKind.MESSAGES -> Icon(
-            imageVector = Icons.Rounded.ChatBubble,
+            imageVector = ElecIcons.ChatBubble,
             contentDescription = null,
             tint = tint,
             modifier = modifier.size(iconSize * 0.50f),
         )
         AppleGlyphKind.MAIL -> Icon(
-            imageVector = Icons.Rounded.Mail,
+            imageVector = ElecIcons.Mail,
             contentDescription = null,
             tint = tint,
             modifier = modifier.size(iconSize * 0.52f),
         )
         AppleGlyphKind.SAFARI -> Icon(
-            imageVector = Icons.Rounded.Explore,
+            imageVector = ElecIcons.Explore,
             contentDescription = null,
             tint = tint,
             modifier = modifier.size(iconSize * 0.56f),
         )
         AppleGlyphKind.MAPS -> Icon(
-            imageVector = Icons.Rounded.Explore,
+            imageVector = ElecIcons.Explore,
             contentDescription = null,
             tint = tint,
             modifier = modifier.size(iconSize * 0.54f),
         )
         AppleGlyphKind.MUSIC -> Icon(
-            imageVector = Icons.Rounded.MusicNote,
+            imageVector = ElecIcons.MusicNote,
             contentDescription = null,
             tint = tint,
             modifier = modifier.size(iconSize * 0.54f),
         )
         AppleGlyphKind.NOTES -> Icon(
-            imageVector = Icons.Rounded.Description,
+            imageVector = ElecIcons.Description,
             contentDescription = null,
             tint = tint,
             modifier = modifier.size(iconSize * 0.50f),
@@ -177,31 +166,31 @@ fun AppleGlassGlyph(
             modifier = modifier.size(iconSize * 0.56f),
         )
         AppleGlyphKind.CALCULATOR -> Icon(
-            imageVector = Icons.Rounded.Calculate,
+            imageVector = ElecIcons.Calculate,
             contentDescription = null,
             tint = tint,
             modifier = modifier.size(iconSize * 0.54f),
         )
         AppleGlyphKind.FILES -> Icon(
-            imageVector = Icons.Rounded.Folder,
+            imageVector = ElecIcons.Folder,
             contentDescription = null,
             tint = tint,
             modifier = modifier.size(iconSize * 0.54f),
         )
         AppleGlyphKind.CONTACTS -> Icon(
-            imageVector = Icons.Rounded.Contacts,
+            imageVector = ElecIcons.Contacts,
             contentDescription = null,
             tint = tint,
             modifier = modifier.size(iconSize * 0.52f),
         )
         AppleGlyphKind.STORE -> Icon(
-            imageVector = Icons.Rounded.ShoppingBag,
+            imageVector = ElecIcons.ShoppingBag,
             contentDescription = null,
             tint = tint,
             modifier = modifier.size(iconSize * 0.52f),
         )
         AppleGlyphKind.WEATHER -> Icon(
-            imageVector = Icons.Rounded.WbSunny,
+            imageVector = ElecIcons.WbSunny,
             contentDescription = null,
             tint = tint,
             modifier = modifier.size(iconSize * 0.54f),
